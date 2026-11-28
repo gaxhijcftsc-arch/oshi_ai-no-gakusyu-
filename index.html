@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>キャラ育成チャット</title>
+<style>
+:root{--bg:#fbf4f6;--panel:#fff;--ink:#3b2a33;--sub:#8a7480;--pink:#e8799b;--line:#f0dfe5;--me:#e8799b}
+@media(prefers-color-scheme:dark){:root{--bg:#1d1519;--panel:#2a1f25;--ink:#f5e8ee;--sub:#b69aa7;--pink:#f08aab;--line:#3c2c34;--me:#c85a7f}}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{font-family:"Hiragino Maru Gothic ProN","Zen Maru Gothic","Yu Gothic",sans-serif;background:var(--bg);color:var(--ink);display:flex;flex-direction:column}
+button,select,input,textarea{font:inherit;color:inherit}
+header{display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+.av{width:42px;height:42px;border-radius:50%;object-fit:cover;background:var(--line);flex:none}
+.av.s{width:28px;height:28px;align-self:flex-end}
+.who{flex:1;min-width:0}
+.who b{font-size:15px}
+.love{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--sub)}
+.bar{flex:1;height:6px;border-radius:3px;background:var(--line);overflow:hidden;max-width:140px}
+.bar i{display:block;height:100%;background:var(--pink);transition:width .4s}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:6px 12px;cursor:pointer}
+.btn.on,.btn.pri{background:var(--pink);border-color:var(--pink);color:#fff}
+#log{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
+.line{display:flex;gap:7px;max-width:88%}.line.me{align-self:flex-end}
+.col{display:flex;flex-direction:column;min-width:0}.me .col{align-items:flex-end}
+.bub{padding:9px 13px;border-radius:18px;line-height:1.55;white-space:pre-wrap;word-break:break-word;background:var(--panel);border:1px solid var(--line);border-bottom-left-radius:5px}
+.me .bub{background:var(--me);color:#fff;border-color:var(--me);border-radius:18px;border-bottom-right-radius:5px}
+.acts button{border:0;background:none;color:var(--sub);cursor:pointer;font-size:12px;padding:2px 4px}
+.acts button.done{color:var(--pink)}
+.more{align-self:center}
+#chips{display:flex;gap:6px;overflow-x:auto;padding:6px 12px;background:var(--panel);border-top:1px solid var(--line)}
+#chips button{white-space:nowrap;font-size:13px;padding:4px 11px}
+#bar{display:flex;gap:8px;padding:8px 12px calc(10px + env(safe-area-inset-bottom,0px));background:var(--panel)}
+#in{flex:1;border:1px solid var(--line);border-radius:18px;padding:9px 13px;background:var(--bg);resize:none;max-height:120px}
+#drawer{position:fixed;inset:0;background:rgba(0,0,0,.4);display:none;z-index:5}#drawer.open{display:block}
+#sheet{position:absolute;right:0;top:0;bottom:0;width:min(440px,100%);background:var(--bg);overflow-y:auto;padding:14px 16px 40px}
+#sheet h2{font-size:15px;margin:22px 0 8px}
+label{display:block;font-size:12px;color:var(--sub);margin:10px 0 3px}
+#sheet input:not([type=range]):not([type=file]),#sheet textarea,#sheet select{width:100%;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--panel)}
+.ex{display:flex;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0;font-size:13px}
+.ex div{flex:1;white-space:pre-wrap}.ex button{border:0;background:none;color:var(--sub);cursor:pointer}
+.hint{font-size:12px;color:var(--sub);line-height:1.6}
+.flex{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.mic.rec{background:#d33;border-color:#d33;color:#fff}
+:focus-visible{outline:2px solid var(--pink);outline-offset:2px}
+</style>
+</head>
+<body>
+<header>
+  <img class="av" id="hav" alt="">
+  <div class="who"><b id="title"></b>
+    <div class="love"><span id="lvName"></span><div class="bar"><i id="lvBar"></i></div><span id="lvPt"></span></div></div>
+  <button class="btn" id="ttsBtn">🔈</button>
+  <button class="btn" id="setBtn">⚙</button>
+</header>
+<main id="log" aria-live="polite"></main>
+<div id="chips"></div>
+<div id="bar">
+  <button class="btn mic" id="mic" title="音声入力">🎤</button>
+  <textarea id="in" rows="1" placeholder="メッセージ(Enterで送信)"></textarea>
+  <button class="btn pri" id="send">送信</button>
+</div>
+
+<div id="drawer"><div id="sheet">
+  <div class="flex"><strong style="flex:1">設定</strong><button class="btn" id="close">閉じる</button></div>
+
+  <h2>① AI接続</h2>
+  <label>使うAI</label>
+  <select id="prov"><option value="gemini">Gemini / Gemma(無料枠・iPhone単体で使える)</option><option value="ollama">Ollama(PC内で動く・同じPCのブラウザ専用)</option></select>
+  <div id="ollamaBox">
+    <label>Ollamaのアドレス</label><input id="oUrl" placeholder="http://localhost:11434">
+    <label>モデル名</label><input id="oModel" placeholder="qwen2.5:7b">
+    <p class="hint">①ollama.com からインストール → ②ターミナルで <b>ollama pull qwen2.5:7b</b> → ③環境変数 <b>OLLAMA_ORIGINS=*</b> を設定してOllamaを再起動。以後は無料・無制限で、データはPCの外に出ません。メモリが少ない場合は qwen2.5:3b を使ってください。</p>
+  </div>
+  <div id="geminiBox">
+    <label>Gemini APIキー</label><input id="key" type="password" autocomplete="off">
+    <label>モデル名</label><input id="gModel" placeholder="下のボタンで選ぶと自動入力されます">
+    <div class="flex" style="margin-top:6px"><button class="btn" id="mFetch">使えるモデル一覧を取得</button></div>
+    <select id="mList" style="margin-top:6px"><option value="">(一覧を取得すると選べます)</option></select>
+    <p class="hint">おすすめ: Gemma 4 31B(1日14,400回)。一覧にあれば自動で選ばれます。サブは Gemini 3.5 Flash Lite(1日500回)。</p>
+  </div>
+
+  <h2>② キャラ設定</h2>
+  <label>プロフィール画像</label>
+  <div class="flex"><img class="av" id="sav" alt=""><input type="file" id="avFile" accept="image/*"><button class="btn" id="avDel">削除</button></div>
+  <label>名前</label><input id="p_name">
+  <label>一人称 / あなたの呼び方</label><input id="p_call">
+  <label>口調・喋り方</label><textarea id="p_tone" rows="3"></textarea>
+  <label>性格</label><textarea id="p_pers" rows="3"></textarea>
+  <label>癖・口癖・好きなもの</label><textarea id="p_quirk" rows="3"></textarea>
+  <label>やらないこと</label><textarea id="p_ng" rows="2"></textarea>
+
+  <h2>③ お手本セリフ</h2>
+  <p class="hint">返事の👍でも追加されます。直近20件を毎回参考にします。</p>
+  <textarea id="exNew" rows="2"></textarea>
+  <div class="flex" style="margin-top:6px"><button class="btn pri" id="exAdd">追加</button><button class="btn" id="exBulk">改行区切りでまとめて追加</button></div>
+  <div id="exList"></div>
+
+  <h2>④ 話題ボタン</h2>
+  <label>改行区切り(押すとそのまま送信)</label><textarea id="chipTxt" rows="4"></textarea>
+
+  <h2>⑤ 音声</h2>
+  <label>読み上げの声</label><select id="voice"></select>
+  <label>速さ</label><input type="range" id="rate" min="0.7" max="1.5" step="0.05">
+  <label>高さ</label><input type="range" id="pitch" min="0.7" max="1.8" step="0.05">
+
+  <h2>⑥ データ</h2>
+  <p class="hint">会話履歴はブラウザのIndexedDBに無制限に近い量で保存されます(上限は端末の空き容量)。</p>
+  <div class="flex"><button class="btn" id="exp">書き出し</button><button class="btn" id="imp">読み込み</button><button class="btn" id="clr">会話を消す</button></div>
+  <input type="file" id="file" accept=".json" hidden>
+</div></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const DEF={prov:'gemini',oUrl:'http://localhost:11434',oModel:'qwen2.5:7b',key:'',gModel:'',
+ p:{name:'ミオ',call:'',tone:'',pers:'',quirk:'',ng:''},ex:[],love:0,tts:false,voice:'',rate:1.05,pitch:1.3,avatar:'',
+ chips:'今日あったこと聞いて\n励まして\n雑談しよう\n何か質問して\nおやすみ'};
+const NOSYS={};
+let S=JSON.parse(JSON.stringify(DEF)),M=[],shown=80,busy=false;
+
+// ---- IndexedDB ----
+const db=new Promise((res,rej)=>{const r=indexedDB.open('oshi2',1);
+ r.onupgradeneeded=()=>{r.result.createObjectStore('kv');r.result.createObjectStore('msgs',{keyPath:'id',autoIncrement:true})};
+ r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+const tx=(st,mode,fn)=>db.then(d=>new Promise((res,rej)=>{const t=d.transaction(st,mode),q=fn(t.objectStore(st));t.oncomplete=()=>res(q&&q.result);t.onerror=()=>rej(t.error)}));
+const saveS=()=>tx('kv','readwrite',s=>s.put(S,'S')).catch(()=>{});
+const addM=m=>tx('msgs','readwrite',s=>s.add(m)).then(id=>{m.id=id}).catch(()=>{});
+const putM=m=>tx('msgs','readwrite',s=>s.put(m)).catch(()=>{});
+
+const LV=[[0,'はじめまして'],[20,'顔見知り'],[80,'仲良し'],[200,'大好き'],[500,'特別な存在'],[1000,'ずっと一緒']];
+function lvl(){let i=0;LV.forEach((l,k)=>{if(S.love>=l[0])i=k});return i}
+function esc(t){return t.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
+const avSrc=()=>S.avatar||'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#fbdce6"/><circle cx="5" cy="4" r="2" fill="#e8799b"/><ellipse cx="5" cy="9" rx="3.2" ry="3" fill="#e8799b"/></svg>');
+
+function gain(n){const b=lvl();S.love+=n;saveS();header();if(lvl()>b)toast('✨ 親密度が上がりました:'+LV[lvl()][1])}
+function toast(t){M.push({r:'s',t});render()}
+function header(){
+  $('title').textContent=S.p.name||'キャラ';$('hav').src=avSrc();$('ttsBtn').classList.toggle('on',S.tts);
+  const i=lvl(),a=LV[i][0],b=LV[i+1]?LV[i+1][0]:a+1;
+  $('lvName').textContent='Lv.'+(i+1)+' '+LV[i][1];
+  $('lvBar').style.width=(LV[i+1]?Math.min(100,(S.love-a)/(b-a)*100):100)+'%';
+  $('lvPt').textContent=S.love+'pt';
+}
+function chips(){const c=$('chips');c.innerHTML='';
+ S.chips.split('\n').map(x=>x.trim()).filter(Boolean).forEach(t=>{const b=document.createElement('button');b.className='btn';b.textContent=t;b.onclick=()=>send(t);c.append(b)});
+ c.style.display=c.children.length?'flex':'none'}
+function render(){
+  const log=$('log');log.innerHTML='';
+  if(M.length>shown){const b=document.createElement('button');b.className='btn more';b.textContent='さらに前の会話を読む('+(M.length-shown)+'件)';b.onclick=()=>{shown+=100;render()};log.append(b)}
+  if(!M.length)log.innerHTML='<p class="hint" style="text-align:center;margin-top:30px">⚙でキャラを設定して話しかけてみましょう。</p>';
+  M.slice(-shown).forEach(m=>{
+    if(m.r==='s'){const p=document.createElement('p');p.className='hint';p.style.textAlign='center';p.textContent=m.t;log.append(p);return}
+    const d=document.createElement('div');d.className='line '+(m.r==='u'?'me':'ai');
+    if(m.r==='m'){const im=document.createElement('img');im.className='av s';im.src=avSrc();d.append(im)}
+    const c=document.createElement('div');c.className='col';c.innerHTML='<div class="bub">'+esc(m.t)+'</div>';
+    if(m.r==='m'){const a=document.createElement('div');a.className='acts';
+      const g=document.createElement('button');g.textContent=m.saved?'👍 覚えた':'👍 この返事を覚える';if(m.saved)g.className='done';
+      g.onclick=()=>{if(m.saved)return;m.saved=true;putM(m);addEx(m.t);gain(3);render()};
+      const s=document.createElement('button');s.textContent='🔊';s.onclick=()=>speak(m.t);a.append(g,s);c.append(a)}
+    d.append(c);log.append(d)});
+  log.scrollTop=log.scrollHeight;
+}
+function addEx(t){t=t.trim();if(!t||S.ex.includes(t))return;S.ex.push(t);saveS();renderEx()}
+function renderEx(){const L=$('exList');L.innerHTML='';
+ S.ex.forEach((t,i)=>{const d=document.createElement('div');d.className='ex';d.innerHTML='<div>'+esc(t)+'</div>';
+  const b=document.createElement('button');b.textContent='✕';b.onclick=()=>{S.ex.splice(i,1);saveS();renderEx()};d.append(b);L.append(d)})}
+
+function sysPrompt(){const p=S.p,i=lvl();
+ const closeness=['まだ出会ったばかり。丁寧で少し緊張気味。','少し打ち解けてきた。','かなり仲良し。気軽に話し、冗談も言う。','とても親しい。甘えたり、相手を特別扱いする言葉も自然に出る。','深い信頼関係。素直な好意を自然に伝える。','長年の大切な相棒のような関係。'][i];
+ const ex=S.ex.slice(-20).map(t=>'- '+t).join('\n');
+ return `あなたは「${p.name||'キャラ'}」という架空のオリジナルキャラクターです。実在の人物ではありません。チャットで相手と自然に雑談してください。
+${p.call?'一人称・相手の呼び方: '+p.call+'\n':''}口調・喋り方: ${p.tone||'親しみやすく柔らかい'}
+性格: ${p.pers||'明るく優しい'}
+癖・口癖・好きなもの: ${p.quirk||'特になし'}
+${p.ng?'やらないこと: '+p.ng+'\n':''}現在の親密度: Lv.${i+1}(${LV[i][1]})。${closeness}
+${ex?'\n理想的な返事の例です。内容は真似せず、口調・長さ・テンポ・絵文字の使い方を参考にしてください:\n'+ex+'\n':''}
+ルール: 返事は基本1〜3文の短いチャット文。AIであることを不必要に強調しない。相手を大切にし、危険なことは優しく断る。日本語で返す。`}
+
+async function ask(hist){
+  const sys=sysPrompt();
+  if(S.prov==='ollama'){
+    const r=await fetch((S.oUrl||DEF.oUrl).replace(/\/$/,'')+'/api/chat',{method:'POST',body:JSON.stringify({model:S.oModel,stream:false,
+      messages:[{role:'system',content:sys},...hist.map(m=>({role:m.r==='u'?'user':'assistant',content:m.t}))],options:{temperature:1}})});
+    const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j.message.content}
+  const h=hist.slice();while(h.length&&h[0].r!=='u')h.shift();
+  const url=`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(S.gModel)}:generateContent`;
+  const call=async noSys=>{
+    const c=h.map(m=>({role:m.r==='u'?'user':'model',parts:[{text:m.t}]}));const body={contents:c};
+    if(noSys)c[0].parts[0].text='【キャラ設定】\n'+sys+'\n\n【会話開始】\n'+c[0].parts[0].text;else body.systemInstruction={parts:[{text:sys}]};
+    const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':S.key},body:JSON.stringify(body)});
+    const j=await r.json().catch(()=>({}));return {r,j}};
+  let {r,j}=await call(!!NOSYS[S.gModel]);
+  if(!r.ok&&r.status===400&&/instruction/i.test(j.error?.message||'')&&!NOSYS[S.gModel]){NOSYS[S.gModel]=1;({r,j}=await call(true))}
+  if(!r.ok){const e=new Error(j.error?.message||r.status);e.status=r.status;throw e}
+  return j.candidates?.[0]?.content?.parts?.filter(p=>!p.thought).map(p=>p.text).join('')||'(返事なし)'}
+function limitMsg(){
+  let t=Math.ceil(Date.now()/9e5)*9e5;const f=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hourCycle:'h23',hour:'numeric',minute:'numeric'});
+  for(let i=0;i<120;i++,t+=9e5){const p=Object.fromEntries(f.formatToParts(new Date(t)).map(x=>[x.type,x.value]));if(p.hour==='0'&&p.minute==='0')break}
+  const j=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'}).format(new Date(t));
+  return '・1分あたりの上限なら、1分ほど待てば再開します。\n・1日の上限なら、日本時間 '+j+' 以降に解除されます。\n・設定でモデルを変えると、すぐ続けられる場合があります。'}
+
+async function send(txt){
+  txt=(txt??$('in').value).trim();if(!txt||busy)return;
+  if(S.prov==='gemini'&&(!S.key||!S.gModel)){alert('設定でAPIキーを入れ、モデル一覧からモデルを選んでください');openSet();return}
+  $('in').value='';const u={r:'u',t:txt,ts:Date.now()};M.push(u);addM(u);render();busy=true;
+  try{
+    const hist=M.filter(m=>m.r==='u'||m.r==='m').slice(-20);
+    const t=(await ask(hist)).trim();const m={r:'m',t,ts:Date.now()};M.push(m);addM(m);gain(1);render();if(S.tts)speak(t);
+  }catch(e){
+    const hint=S.prov==='ollama'?'(Ollamaが起動しているか、OLLAMA_ORIGINS=* を設定したか、モデルをpull済みか確認してください)':(e.status===429?limitMsg():'(APIキーとモデル名を確認してください)');
+    M.push({r:'s',t:(e.status===429?'⚠ 上限に達しました':'⚠ '+e.message)+'\n'+hint});render()}
+  busy=false}
+
+// ---- voice ----
+let voices=[];
+function loadVoices(){voices=speechSynthesis.getVoices().filter(v=>v.lang.startsWith('ja'));
+ $('voice').innerHTML=voices.map(v=>`<option>${v.name}</option>`).join('')||'<option>日本語音声なし</option>';if(S.voice)$('voice').value=S.voice}
+if('speechSynthesis' in window){loadVoices();speechSynthesis.onvoiceschanged=loadVoices}
+function speak(t){if(!('speechSynthesis' in window))return;speechSynthesis.cancel();
+ const u=new SpeechSynthesisUtterance(t.replace(/[\u{1F000}-\u{1FFFF}\u2600-\u27BF]/gu,''));u.lang='ja-JP';u.rate=S.rate;u.pitch=S.pitch;
+ const v=voices.find(v=>v.name===S.voice)||voices[0];if(v)u.voice=v;speechSynthesis.speak(u)}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null;
+$('mic').onclick=()=>{if(!SR){alert('音声入力はChrome/Safariで使えます');return}
+ if(rec){rec.stop();return}rec=new SR();rec.lang='ja-JP';$('mic').classList.add('rec');
+ rec.onresult=e=>send(e.results[0][0].transcript);rec.onend=()=>{rec=null;$('mic').classList.remove('rec')};rec.onerror=()=>{};rec.start()};
+
+// ---- settings UI ----
+const PK=['name','call','tone','pers','quirk','ng'];
+function provUI(){$('ollamaBox').style.display=$('prov').value==='ollama'?'block':'none';$('geminiBox').style.display=$('prov').value==='gemini'?'block':'none'}
+$('prov').onchange=provUI;
+$('mFetch').onclick=async()=>{const k=$('key').value.trim();if(!k){alert('先にAPIキーを入力してください');return}
+ try{const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200',{headers:{'x-goog-api-key':k}});const j=await r.json();if(!r.ok)throw new Error(j.error?.message||r.status);
+  const L=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')),id=m=>m.name.replace('models/','');
+  $('mList').innerHTML='<option value="">モデルを選択('+L.length+'件)</option>'+L.map(m=>`<option value="${id(m)}">${m.displayName||id(m)} (${id(m)})</option>`).join('');
+  const g=L.find(m=>/gemma.?4.*31b/i.test((m.displayName||'')+m.name));if(g){$('mList').value=id(g);$('gModel').value=id(g)}
+ }catch(e){alert('取得に失敗: '+e.message)}};
+$('mList').onchange=()=>{if($('mList').value)$('gModel').value=$('mList').value};
+function openSet(){$('prov').value=S.prov;$('oUrl').value=S.oUrl;$('oModel').value=S.oModel;$('key').value=S.key;$('gModel').value=S.gModel;
+ PK.forEach(k=>$('p_'+k).value=S.p[k]||'');$('chipTxt').value=S.chips;$('rate').value=S.rate;$('pitch').value=S.pitch;
+ $('sav').src=avSrc();provUI();renderEx();$('drawer').classList.add('open')}
+function closeSet(){S.prov=$('prov').value;S.oUrl=$('oUrl').value.trim();S.oModel=$('oModel').value.trim()||DEF.oModel;S.key=$('key').value.trim();S.gModel=$('gModel').value.trim()||DEF.gModel;
+ PK.forEach(k=>S.p[k]=$('p_'+k).value);S.chips=$('chipTxt').value;S.voice=$('voice').value;S.rate=+$('rate').value;S.pitch=+$('pitch').value;
+ saveS();header();chips();render();$('drawer').classList.remove('open')}
+$('setBtn').onclick=openSet;$('close').onclick=closeSet;$('drawer').onclick=e=>{if(e.target.id==='drawer')closeSet()};
+$('avFile').onchange=e=>{const f=e.target.files[0];if(!f)return;const im=new Image();im.onload=()=>{
+ const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d'),s=Math.min(im.width,im.height);
+ x.drawImage(im,(im.width-s)/2,(im.height-s)/2,s,s,0,0,256,256);S.avatar=c.toDataURL('image/jpeg',.85);$('sav').src=S.avatar;saveS();header();render()};im.src=URL.createObjectURL(f)};
+$('avDel').onclick=()=>{S.avatar='';$('sav').src=avSrc();saveS();header();render()};
+$('send').onclick=()=>send();
+$('in').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
+$('ttsBtn').onclick=()=>{S.tts=!S.tts;if(!S.tts)speechSynthesis.cancel();saveS();header()};
+$('exAdd').onclick=()=>{addEx($('exNew').value);$('exNew').value=''};
+$('exBulk').onclick=()=>{$('exNew').value.split('\n').forEach(addEx);$('exNew').value=''};
+$('clr').onclick=async()=>{if(!confirm('会話履歴を消します(お手本・親密度は残ります)'))return;M=[];await tx('msgs','readwrite',s=>s.clear());render()};
+$('exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({S:Object.assign({},S,{key:''}),M:M.filter(m=>m.r!=='s')})],{type:'application/json'}));a.download='oshi-chat-backup.json';a.click()};
+$('imp').onclick=()=>$('file').click();
+$('file').onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text());const k=S.key;S=Object.assign({},DEF,j.S,{key:k});
+ await tx('msgs','readwrite',s=>s.clear());M=[];for(const m of j.M){delete m.id;await addM(m);M.push(m)}saveS();header();chips();openSet();render()}catch(err){alert('読み込めませんでした')}};
+
+(async()=>{try{const s=await tx('kv','readonly',s=>s.get('S'));if(s)S=Object.assign({},DEF,s,{p:Object.assign({},DEF.p,s.p)});
+ M=await tx('msgs','readonly',s=>s.getAll())||[]}catch(e){}
+ header();chips();render()})();
+</script>
+</body>
+</html>
