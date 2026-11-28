@@ -174,7 +174,7 @@ ${p.call?'一人称・相手の呼び方: '+p.call+'\n':''}口調・喋り方: $
 癖・口癖・好きなもの: ${p.quirk||'特になし'}
 ${p.ng?'やらないこと: '+p.ng+'\n':''}現在の親密度: Lv.${i+1}(${LV[i][1]})。${closeness}
 ${ex?'\n理想的な返事の例です。内容は真似せず、口調・長さ・テンポ・絵文字の使い方を参考にしてください:\n'+ex+'\n':''}
-ルール: 返事は基本1〜3文の短いチャット文。AIであることを不必要に強調しない。相手を大切にし、危険なことは優しく断る。日本語で返す。`}
+最重要: 上のキャラ設定(口調・性格・癖)を必ず守る。過去の会話の口調が今の設定と違っていても、今の設定の口調で返す。\nルール: 返事は基本1〜3文の短いチャット文。AIであることを不必要に強調しない。相手を大切にし、危険なことは優しく断る。日本語で返す。`}
 
 async function ask(hist){
   const sys=sysPrompt();
@@ -186,9 +186,11 @@ async function ask(hist){
   const url=`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(S.gModel)}:generateContent`;
   const call=async noSys=>{
     const c=h.map(m=>({role:m.r==='u'?'user':'model',parts:[{text:m.t}]}));const body={contents:c};
+    c[c.length-1].parts[0].text+='\n\n[注記: 現在のキャラ設定の口調・性格を厳守して返事すること]';
     if(noSys)c[0].parts[0].text='【キャラ設定】\n'+sys+'\n\n【会話開始】\n'+c[0].parts[0].text;else body.systemInstruction={parts:[{text:sys}]};
-    const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':S.key},body:JSON.stringify(body)});
-    const j=await r.json().catch(()=>({}));return {r,j}};
+    const ac=new AbortController(),to=setTimeout(()=>ac.abort(),40000);
+    try{const r=await fetch(url,{method:'POST',signal:ac.signal,headers:{'Content-Type':'application/json','x-goog-api-key':S.key},body:JSON.stringify(body)});
+    const j=await r.json().catch(()=>({}));return {r,j}}finally{clearTimeout(to)}};
   let {r,j}=await call(!!NOSYS[S.gModel]);
   if(!r.ok&&r.status===400&&/instruction/i.test(j.error?.message||'')&&!NOSYS[S.gModel]){NOSYS[S.gModel]=1;({r,j}=await call(true))}
   if(!r.ok){const e=new Error(j.error?.message||r.status);e.status=r.status;throw e}
@@ -202,13 +204,13 @@ function limitMsg(){
 async function send(txt){
   txt=(txt??$('in').value).trim();if(!txt||busy)return;
   if(S.prov==='gemini'&&(!S.key||!S.gModel)){alert('設定でAPIキーを入れ、モデル一覧からモデルを選んでください');openSet();return}
-  $('in').value='';const u={r:'u',t:txt,ts:Date.now()};M.push(u);addM(u);render();busy=true;
+  $('in').value='';const u={r:'u',t:txt,ts:Date.now()};M.push(u);addM(u);render();busy=true;{const tp=document.createElement('p');tp.className='hint';tp.style.textAlign='center';tp.textContent='入力中…';$('log').append(tp);$('log').scrollTop=1e9}
   try{
-    const hist=M.filter(m=>m.r==='u'||m.r==='m').slice(-20);
-    const t=(await ask(hist)).trim();const m={r:'m',t,ts:Date.now()};M.push(m);addM(m);gain(1);render();if(S.tts)speak(t);
+    const hist=M.filter(m=>m.r==='u'||m.r==='m').slice(-12);
+    let t;for(let k=0;;k++){try{t=(await ask(hist)).trim();break}catch(e){if(k<2&&(e.status===503||e.status===500||/high demand|overloaded/i.test(e.message))){await new Promise(r=>setTimeout(r,3000*(k+1)));continue}throw e}}const m={r:'m',t,ts:Date.now()};M.push(m);addM(m);gain(1);render();if(S.tts)speak(t);
   }catch(e){
-    const hint=S.prov==='ollama'?'(Ollamaが起動しているか、OLLAMA_ORIGINS=* を設定したか、モデルをpull済みか確認してください)':(e.status===429?limitMsg():'(APIキーとモデル名を確認してください)');
-    M.push({r:'s',t:(e.status===429?'⚠ 上限に達しました':'⚠ '+e.message)+'\n'+hint});render()}
+    const hint=S.prov==='ollama'?'(Ollamaが起動しているか、OLLAMA_ORIGINS=* を設定したか、モデルをpull済みか確認してください)':(e.status===429?limitMsg():e.status===503||e.name==='AbortError'||/high demand/i.test(e.message)?'(少し待つか、設定で別のモデルに切り替えて、もう一度送ってください)':'(APIキーとモデル名を確認してください)');
+    M.push({r:'s',t:(e.status===429?'⚠ 上限に達しました':e.status===503||/high demand/i.test(e.message)?'⚠ Googleのサーバーが混み合っています':e.name==='AbortError'?'⚠ 40秒たっても応答がありません':'⚠ '+e.message)+'\n'+hint});render()}
   busy=false}
 
 // ---- voice ----
@@ -238,9 +240,11 @@ $('mList').onchange=()=>{if($('mList').value)$('gModel').value=$('mList').value}
 function openSet(){$('prov').value=S.prov;$('oUrl').value=S.oUrl;$('oModel').value=S.oModel;$('key').value=S.key;$('gModel').value=S.gModel;
  PK.forEach(k=>$('p_'+k).value=S.p[k]||'');$('chipTxt').value=S.chips;$('rate').value=S.rate;$('pitch').value=S.pitch;
  $('sav').src=avSrc();provUI();renderEx();$('drawer').classList.add('open')}
-function closeSet(){S.prov=$('prov').value;S.oUrl=$('oUrl').value.trim();S.oModel=$('oModel').value.trim()||DEF.oModel;S.key=$('key').value.trim();S.gModel=$('gModel').value.trim()||DEF.gModel;
+function collect(){S.prov=$('prov').value;S.oUrl=$('oUrl').value.trim();S.oModel=$('oModel').value.trim()||DEF.oModel;S.key=$('key').value.trim();S.gModel=$('gModel').value.trim()||DEF.gModel;
  PK.forEach(k=>S.p[k]=$('p_'+k).value);S.chips=$('chipTxt').value;S.voice=$('voice').value;S.rate=+$('rate').value;S.pitch=+$('pitch').value;
- saveS();header();chips();render();$('drawer').classList.remove('open')}
+ saveS();header();chips()}
+function closeSet(){collect();render();$('drawer').classList.remove('open')}
+document.querySelectorAll('#sheet input,#sheet textarea,#sheet select').forEach(e=>e.addEventListener('input',collect));
 $('setBtn').onclick=openSet;$('close').onclick=closeSet;$('drawer').onclick=e=>{if(e.target.id==='drawer')closeSet()};
 $('avFile').onchange=e=>{const f=e.target.files[0];if(!f)return;const im=new Image();im.onload=()=>{
  const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d'),s=Math.min(im.width,im.height);
